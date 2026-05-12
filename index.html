@@ -1,0 +1,346 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>지구 운명 결정 밸런스 게임 V3</title>
+    <!-- 외부 라이브러리 로드: Tailwind CSS 및 Tone.js -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/tone/14.8.49/Tone.js"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;700;900&display=swap');
+        
+        body {
+            font-family: 'Noto Sans KR', sans-serif;
+            background: linear-gradient(135deg, #f0fdf4 0%, #dcfce7 100%);
+            overflow: hidden;
+            touch-action: manipulation;
+        }
+
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.7);
+            backdrop-filter: blur(10px);
+            border: 1px solid rgba(255, 255, 255, 0.4);
+            box-shadow: 0 8px 32px rgba(0, 0, 0, 0.05);
+        }
+
+        .choice-btn {
+            transition: all 0.3s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+
+        .choice-btn:active { transform: scale(0.95); }
+
+        .pulse { animation: pulse-animation 2s infinite; }
+        @keyframes pulse-animation {
+            0% { transform: scale(1); opacity: 1; }
+            50% { transform: scale(1.1); opacity: 0.8; }
+            100% { transform: scale(1); opacity: 1; }
+        }
+    </style>
+</head>
+<body class="flex items-center justify-center min-h-screen p-4">
+
+<div id="app" class="relative w-full max-w-4xl glass-panel rounded-[40px] p-6 md:p-10 flex flex-col items-center overflow-hidden">
+    
+    <!-- 오디오 시작 레이어 (브라우저 사운드 정책 대응) -->
+    <div id="audio-start" class="absolute inset-0 z-50 flex flex-col items-center justify-center bg-white/80 backdrop-blur-md">
+        <button onclick="initAudio()" class="pulse bg-green-500 text-white px-8 py-4 rounded-full text-xl font-bold shadow-xl">
+            <i class="fas fa-play mr-2"></i> 게임 시작
+        </button>
+        <p class="mt-4 text-green-700 font-medium">중학교 1학년 ESG 융합 수업용</p>
+    </div>
+
+    <!-- 상단 상태바 -->
+    <div class="w-full mb-6 z-10 flex justify-between items-end">
+        <div class="text-slate-800">
+            <h1 class="text-3xl font-black mb-1 leading-none">EARTH <span class="text-green-600">SAVE</span></h1>
+            <p class="text-slate-500 text-sm font-bold uppercase tracking-widest">Balance Project V3</p>
+        </div>
+        <div class="text-right">
+            <div id="health-label" class="text-green-600 font-black text-2xl">50%</div>
+            <div class="w-40 h-3 bg-slate-200 rounded-full overflow-hidden mt-1 shadow-inner">
+                <div id="health-bar" class="h-full bg-green-500 transition-all duration-700 ease-out" style="width: 50%"></div>
+            </div>
+        </div>
+    </div>
+
+    <!-- 중앙 게임 캔버스 및 질문 영역 -->
+    <div class="relative flex flex-col items-center justify-center w-full mb-8 z-10">
+        <div id="question-text" class="text-slate-800 text-xl md:text-2xl font-black text-center mb-6 min-h-[4rem] px-4 leading-snug">
+            질문을 불러오는 중...
+        </div>
+        
+        <canvas id="game-canvas" width="400" height="400" class="max-w-full aspect-square"></canvas>
+        
+        <!-- 피드백 메시지 (딩동댕/삐빅 효과 시 출력) -->
+        <div id="feedback-msg" class="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 pointer-events-none opacity-0 transition-all duration-300 text-4xl font-black text-white whitespace-nowrap z-20">
+            GOOD!
+        </div>
+    </div>
+
+    <!-- 선택 버튼 레이아웃 -->
+    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 w-full z-10">
+        <button onclick="handleSelect('A')" class="choice-btn glass-panel border-2 border-transparent hover:border-green-400 p-6 rounded-3xl text-left flex flex-col group">
+            <span class="text-green-600 text-xs font-black mb-2 tracking-tighter uppercase">Choice A</span>
+            <span id="text-a" class="font-bold text-slate-700 text-lg group-hover:text-green-700 transition-colors">로딩 중...</span>
+        </button>
+        <button onclick="handleSelect('B')" class="choice-btn glass-panel border-2 border-transparent hover:border-orange-400 p-6 rounded-3xl text-left flex flex-col group">
+            <span class="text-orange-500 text-xs font-black mb-2 tracking-tighter uppercase">Choice B</span>
+            <span id="text-b" class="font-bold text-slate-700 text-lg group-hover:text-orange-700 transition-colors">로딩 중...</span>
+        </button>
+    </div>
+
+    <!-- 결과 모달 -->
+    <div id="result-modal" class="hidden fixed inset-0 z-[60] flex items-center justify-center bg-green-900/40 backdrop-blur-md p-4">
+        <div class="glass-panel p-10 rounded-[50px] max-w-md w-full text-center border-4 border-white/50 shadow-2xl">
+            <div id="result-icon" class="text-8xl mb-6">🏆</div>
+            <h2 id="result-title" class="text-slate-800 text-4xl font-black mb-4 tracking-tight">운명 결정!</h2>
+            <p id="result-desc" class="text-slate-600 mb-8 font-medium leading-relaxed text-lg">지구의 모습이 바뀌었습니다.</p>
+            <button onclick="resetGame()" class="w-full bg-slate-800 hover:bg-slate-900 text-white font-black py-5 rounded-3xl transition-all shadow-xl text-xl">다시 도전하기</button>
+        </div>
+    </div>
+</div>
+
+<script>
+const canvas = document.getElementById('game-canvas');
+const ctx = canvas.getContext('2d');
+const healthBar = document.getElementById('health-bar');
+const healthLabel = document.getElementById('health-label');
+const questionText = document.getElementById('question-text');
+const textA = document.getElementById('text-a');
+const textB = document.getElementById('text-b');
+const feedbackMsg = document.getElementById('feedback-msg');
+
+let health = 50;
+let currentIdx = 0;
+let earthPulse = 0;
+let continents = [];
+
+// 효과음용 악기 설정 (딩동댕 & 삐빅)
+let goodSynth, badSynth;
+
+function initAudio() {
+    Tone.start();
+    document.getElementById('audio-start').style.display = 'none';
+    
+    // 딩동댕용: 맑고 상큼한 벨 소리
+    goodSynth = new Tone.PolySynth(Tone.Synth, {
+        oscillator: { type: "triangle" },
+        envelope: { attack: 0.05, decay: 0.2, sustain: 0.2, release: 1 }
+    }).toDestination();
+    goodSynth.set({ volume: -5 });
+
+    // 삐빅용: 탁하고 날카로운 전자음
+    badSynth = new Tone.DuoSynth({
+        vibratoAmount: 0.5,
+        vibratoRate: 5,
+        harmonicity: 1.5,
+        voice0: { oscillator: { type: "square" } },
+        voice1: { oscillator: { type: "sawtooth" } }
+    }).toDestination();
+    badSynth.set({ volume: -15 });
+}
+
+const questions = [
+    {
+        q: "유튜브를 볼 때 당신의 선택은?",
+        a: "144p 저화질로 데이터 센터 에너지 아끼기",
+        b: "4K 초고화질로 끊김없이 지구 뜨겁게 만들기",
+        eco: 'A', goodMsg: "에너지 절약!", badMsg: "데이터 센터 과열!"
+    },
+    {
+        q: "부모님이 최신 스마트폰을 사준다고 하신다면?",
+        a: "지구를 위해 지금 폰 4년 더 쓰고 보상받기",
+        b: "전자폐기물 6,200만 톤에 내 지분 얹기",
+        eco: 'A', goodMsg: "자원 순환!", badMsg: "폐기물 증가!"
+    },
+    {
+        q: "오늘 점심 급식 메뉴, 당신의 선택은?",
+        a: "탄소 절감! 일주일 고기 없는 식단 도전",
+        b: "탄소 배출 많아도 무조건 고기 반찬",
+        eco: 'A', goodMsg: "탄소 절감!", badMsg: "메탄가스 증가!"
+    },
+    {
+        q: "학교에 갈 때 당신의 이동 수단은?",
+        a: "탄소 배출 0! 비가 와도 즐겁게 걷기",
+        b: "집 앞이라도 에어컨 빵빵한 부모님 차 타기",
+        eco: 'A', goodMsg: "공기 정화!", badMsg: "매연 발생!"
+    },
+    {
+        q: "틈날 때 당신의 스마트폰 사용 습관은?",
+        a: "잠시 스마트폰을 끄고 갓생(책읽기, 산책) 살기",
+        b: "멈출 수 없는 틱톡 숏폼 무한 시청",
+        eco: 'A', goodMsg: "디지털 디톡스!", badMsg: "데이터 폭식!"
+    },
+    {
+        q: "가방 꾸미기(키링, 인형) 유행의 유혹!",
+        a: "불필요한 소비는 NO! 무소유 삶 실천",
+        b: "주렁주렁 달아서 멋짐 폭발 시키기",
+        eco: 'A', goodMsg: "미니멀 라이프!", badMsg: "플라스틱 소비!"
+    },
+    {
+        q: "쓰레기 분리수거 하는 날!",
+        a: "귀찮아도 정확히 분류하여 배출하기",
+        b: "대충 눈치껏 섞어서 버리기",
+        eco: 'A', goodMsg: "자원 선순환!", badMsg: "자원 낭비!"
+    },
+    {
+        q: "카페에서 음료를 주문할 때!",
+        a: "개인 텀블러 사용으로 일회용품 줄이기",
+        b: "편리한 일회용 플라스틱 컵 사용하기",
+        eco: 'A', goodMsg: "플라스틱 제로!", badMsg: "일회용품 증가!"
+    }
+];
+
+function createContinents() {
+    continents = [];
+    for(let i=0; i<6; i++) {
+        continents.push({
+            x: Math.random() * Math.PI * 2,
+            y: (Math.random() - 0.5) * 1.5,
+            size: 0.4 + Math.random() * 0.6,
+            points: Array.from({length: 8}, () => 0.7 + Math.random() * 0.6)
+        });
+    }
+}
+
+function draw() {
+    ctx.clearRect(0, 0, canvas.width, canvas.height);
+    const centerX = canvas.width / 2;
+    const centerY = canvas.height / 2;
+    earthPulse += 0.02;
+    const baseRadius = 130 + Math.sin(earthPulse) * 4;
+
+    // 대기층 효과
+    const atmosphere = ctx.createRadialGradient(centerX, centerY, baseRadius, centerX, centerY, baseRadius + 40);
+    const colorH = health > 50 ? 140 : 10;
+    atmosphere.addColorStop(0, `hsla(${colorH}, 70%, 60%, 0.4)`);
+    atmosphere.addColorStop(1, `hsla(${colorH}, 70%, 60%, 0)`);
+    ctx.fillStyle = atmosphere;
+    ctx.beginPath(); ctx.arc(centerX, centerY, baseRadius + 40, 0, Math.PI * 2); ctx.fill();
+
+    // 바다 렌더링
+    const oceanGrad = ctx.createRadialGradient(centerX - 40, centerY - 40, 20, centerX, centerY, baseRadius);
+    const oceanB = Math.max(50, 255 * (health/100));
+    const oceanG = Math.max(30, 150 * (health/100));
+    oceanGrad.addColorStop(0, `rgb(80, ${oceanG + 40}, ${oceanB})`);
+    oceanGrad.addColorStop(1, `rgb(20, ${oceanG/2}, ${oceanB/2})`);
+    
+    ctx.save();
+    ctx.beginPath(); ctx.arc(centerX, centerY, baseRadius, 0, Math.PI * 2); ctx.clip();
+    ctx.fillStyle = oceanGrad;
+    ctx.fill();
+
+    // 대륙 렌더링
+    continents.forEach(cont => {
+        ctx.fillStyle = health > 50 ? `rgb(34, 197, 94)` : `rgb(120, 113, 108)`;
+        ctx.beginPath();
+        const rotX = (cont.x + earthPulse * 0.5) % (Math.PI * 2);
+        const drawX = centerX + Math.cos(rotX) * baseRadius * 0.8;
+        const drawY = centerY + cont.y * baseRadius;
+        if (Math.sin(rotX) > 0) {
+            for(let i=0; i<cont.points.length; i++) {
+                const angle = (Math.PI * 2 / cont.points.length) * i;
+                const r = cont.points[i] * cont.size * 50;
+                const px = drawX + Math.cos(angle) * r;
+                const py = drawY + Math.sin(angle) * r;
+                if(i===0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+            }
+            ctx.fill();
+        }
+    });
+    ctx.restore();
+
+    // 지구 표정 이모지
+    ctx.font = `${baseRadius/2.5}px Arial`;
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    let emoji = health > 75 ? "😊" : (health > 45 ? "😐" : "😭");
+    ctx.fillText(emoji, centerX, centerY);
+
+    requestAnimationFrame(draw);
+}
+
+function playSfx(isGood) {
+    if (!goodSynth || !badSynth) return;
+    const now = Tone.now();
+    if (isGood) {
+        // '딩-동-댕' 상행 화음
+        goodSynth.triggerAttackRelease("C5", "16n", now);
+        goodSynth.triggerAttackRelease("E5", "16n", now + 0.1);
+        goodSynth.triggerAttackRelease("G5", "16n", now + 0.2);
+    } else {
+        // '삐-빅' 전자 경고음
+        badSynth.triggerAttackRelease("A3", "16n", now);
+        badSynth.triggerAttackRelease("G#3", "16n", now + 0.12);
+    }
+}
+
+function updateUI() {
+    const q = questions[currentIdx];
+    questionText.innerText = q.q;
+    textA.innerText = q.a;
+    textB.innerText = q.b;
+    healthBar.style.width = `${health}%`;
+    healthLabel.innerText = `${health}%`;
+}
+
+function handleSelect(choice) {
+    const q = questions[currentIdx];
+    const isGood = choice === q.eco;
+    
+    health = isGood ? Math.min(100, health + 10) : Math.max(0, health - 10);
+    
+    feedbackMsg.innerText = isGood ? q.goodMsg : q.badMsg;
+    feedbackMsg.style.color = isGood ? "#22c55e" : "#ef4444";
+    feedbackMsg.style.opacity = "1";
+    feedbackMsg.style.transform = "translate(-50%, -120%) scale(1.2)";
+    
+    playSfx(isGood);
+
+    setTimeout(() => {
+        feedbackMsg.style.opacity = "0";
+        feedbackMsg.style.transform = "translate(-50%, -50%) scale(1)";
+    }, 1200);
+
+    currentIdx++;
+    if (currentIdx >= questions.length) {
+        setTimeout(endGame, 1000);
+    } else {
+        setTimeout(updateUI, 600);
+    }
+}
+
+function endGame() {
+    document.getElementById('result-modal').classList.remove('hidden');
+    const title = document.getElementById('result-title');
+    const desc = document.getElementById('result-desc');
+    const icon = document.getElementById('result-icon');
+    
+    if (health > 70) {
+        icon.innerText = "🌳";
+        title.innerText = "지구 수호자 등장!";
+        desc.innerText = `최종 건강도 ${health}%! 여러분의 '갓생' 실천이 지구를 구했습니다. 작은 습관이 모여 큰 변화를 만든다는 사실, 잊지 마세요!`;
+    } else {
+        icon.innerText = "🆘";
+        title.innerText = "지구의 SOS!";
+        desc.innerText = `최종 건강도 ${health}%... 우리의 편리함 때문에 지구가 많이 힘들어해요. 다음 시간부터 배울 ESG로 지구를 다시 웃게 만들어볼까요?`;
+    }
+}
+
+function resetGame() {
+    health = 50;
+    currentIdx = 0;
+    document.getElementById('result-modal').classList.add('hidden');
+    updateUI();
+}
+
+window.onload = () => {
+    createContinents();
+    updateUI();
+    draw();
+};
+</script>
+</body>
+</html>
